@@ -10,6 +10,9 @@ import { PushSubscription } from './push-subscription.entity';
 import { SavingsGoal } from './savings-goal.entity';
 import { SavingsEntry } from './savings-entry.entity';
 import { UserCredential } from './user-credential.entity';
+import { Loan } from '../../loans/entities/loan.entity';
+import { LoanPayment } from '../../loans/entities/loan-payment.entity';
+import { LoanEditHistory } from '../../loans/entities/loan-edit-history.entity';
 
 export * from './transformers';
 export * from './profile.entity';
@@ -38,4 +41,7 @@ export const ALL_ENTITIES = [
   SavingsGoal,
   SavingsEntry,
   UserCredential,
+  Loan,
+  LoanPayment,
+  LoanEditHistory,
 ];

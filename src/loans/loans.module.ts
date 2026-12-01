@@ -1,0 +1,20 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ScheduleModule } from '@nestjs/schedule';
+import { Loan } from './entities/loan.entity';
+import { LoanPayment } from './entities/loan-payment.entity';
+import { LoanEditHistory } from './entities/loan-edit-history.entity';
+import { LoansService } from './loans.service';
+import { LoansController } from './loans.controller';
+import { ReminderService } from './reminder.service';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([Loan, LoanPayment, LoanEditHistory]),
+    ScheduleModule.forRoot(),
+  ],
+  providers: [LoansService, ReminderService],
+  controllers: [LoansController],
+  exports: [LoansService],
+})
+export class LoansModule {}

@@ -220,7 +220,7 @@ export class AlertsService {
       }
 
       const entities = await qb
-        .orderBy('ba.created_at', 'DESC')
+        .orderBy('ba.createdAt', 'DESC')
         .take(50)
         .getMany();
 

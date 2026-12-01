@@ -16,6 +16,9 @@ import { mapLedger, mapMember } from './ledgers.types';
 
 export const ADMIN_ONLY_KEY = 'ledgers:adminOnly';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Marks a route as requiring the caller to be the ledger's admin. */
 export const AdminOnly = (): MethodDecorator & ClassDecorator =>
   SetMetadata(ADMIN_ONLY_KEY, true);
@@ -59,6 +62,10 @@ export class MembershipGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const ledgerId = request.params?.ledgerId;
     const userId = request.user?.id;
+
+    if (!ledgerId || !UUID_REGEX.test(ledgerId)) {
+      throw new NotFoundException('Ledger not found');
+    }
 
     let ledgerRow: any;
     let memberRow: any;

@@ -50,3 +50,28 @@ export interface MonthlyReportFilter {
   categoryId?: string;
   userId?: string;
 }
+
+export interface OverviewLedgerSummary {
+  id: string;
+  name: string;
+  kind: 'family' | 'business';
+  adminId: string;
+  month: string;
+  createdAt: string | Date;
+  total: number;
+  income: number;
+}
+
+export interface OverviewDailyCashflow {
+  date: string;
+  label: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
+export interface OverviewReport {
+  ledgers: OverviewLedgerSummary[];
+  dailyCashflow: OverviewDailyCashflow[];
+  savings: number;
+}

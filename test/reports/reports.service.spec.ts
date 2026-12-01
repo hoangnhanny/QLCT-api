@@ -155,4 +155,90 @@ describe('ReportsService', () => {
       ]);
     });
   });
+
+  describe('overview', () => {
+    it('aggregates ledgers, daily cashflow, and savings in one call', async () => {
+      mockDb.query.mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM public.ledgers l')) {
+          return {
+            rows: [
+              {
+                id: 'l-1',
+                name: 'Gia đình',
+                kind: 'family',
+                admin_id: 'u-1',
+                month: '2026-11-01',
+                created_at: '2026-11-01T00:00:00Z',
+              },
+              {
+                id: 'l-2',
+                name: 'Kinh doanh',
+                kind: 'business',
+                admin_id: 'u-1',
+                month: '2026-11-01',
+                created_at: '2026-11-02T00:00:00Z',
+              },
+            ],
+          };
+        }
+        if (sql.includes('FROM public.savings_goals')) {
+          return { rows: [{ total_balance: '500000' }] };
+        }
+        if (sql.includes('FROM public.expenses e')) {
+          return {
+            rows: [
+              {
+                ledger_id: 'l-1',
+                date: '2026-11-05',
+                income: '0',
+                expense: '100000',
+              },
+              {
+                ledger_id: 'l-2',
+                date: '2026-11-05',
+                income: '400000',
+                expense: '200000',
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      });
+
+      const res = await service.overview('u-1', '2026-11');
+
+      expect(res.savings).toBe(500000);
+      expect(res.ledgers).toEqual([
+        {
+          id: 'l-1',
+          name: 'Gia đình',
+          kind: 'family',
+          adminId: 'u-1',
+          month: '2026-11-01',
+          createdAt: '2026-11-01T00:00:00Z',
+          total: 100000,
+          income: 0,
+        },
+        {
+          id: 'l-2',
+          name: 'Kinh doanh',
+          kind: 'business',
+          adminId: 'u-1',
+          month: '2026-11-01',
+          createdAt: '2026-11-02T00:00:00Z',
+          total: 200000,
+          income: 400000,
+        },
+      ]);
+      expect(res.dailyCashflow).toEqual([
+        {
+          date: '2026-11-05',
+          label: '05/11',
+          income: 400000,
+          expense: 300000,
+          net: 100000,
+        },
+      ]);
+    });
+  });
 });

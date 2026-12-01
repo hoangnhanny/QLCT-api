@@ -1,11 +1,27 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { AuthenticatedUser } from '../auth/authenticated-user';
+import { CurrentUser } from '../auth/current-user.decorator';
 import { MembershipGuard } from '../ledgers/membership.guard';
 import {
   MonthlyReportQueryDto,
   RangeReportQueryDto,
 } from './dto/monthly-report-query.dto';
 import { ReportsService } from './reports.service';
+
+@Controller('reports')
+@UseGuards(AuthGuard)
+export class OverviewReportsController {
+  constructor(private readonly reportsService: ReportsService) {}
+
+  @Get('overview')
+  getOverview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: MonthlyReportQueryDto,
+  ) {
+    return this.reportsService.overview(user.id, query.month);
+  }
+}
 
 @Controller('ledgers/:ledgerId/reports')
 @UseGuards(AuthGuard, MembershipGuard)

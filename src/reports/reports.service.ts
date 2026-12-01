@@ -8,6 +8,7 @@ import {
   BudgetStatus,
   MonthlyReport,
   MonthlyReportFilter,
+  OverviewReport,
   RangeBucketSummary,
 } from './reports.types';
 
@@ -290,5 +291,115 @@ export class ReportsService {
       bucket: r.bucket,
       total: Number(r.total),
     }));
+  }
+
+  /**
+   * Returns all active ledgers for the user in `monthStr`, aggregated daily
+   * cashflow across those ledgers, and total savings balance in one round-trip.
+   */
+  async overview(userId: string, monthStr: string): Promise<OverviewReport> {
+    const month = formatMonthDate(monthStr);
+    const { from, to } = monthRange(month);
+
+    const [ledgersRes, savingsRes, dailyRes] = await Promise.all([
+      this.executeQuery<{
+        id: string;
+        name: string;
+        kind: 'family' | 'business';
+        admin_id: string;
+        month: string;
+        created_at: string | Date;
+      }>(
+        `SELECT l.id, l.name, l.kind, l.admin_id, l.month::text AS month, l.created_at
+         FROM public.ledgers l
+         JOIN public.members m ON m.ledger_id = l.id
+         WHERE m.user_id = $1 AND m.status = 'active' AND l.month = $2
+         ORDER BY l.created_at`,
+        [userId, month],
+      ),
+      this.executeQuery<{ total_balance: string | number }>(
+        `SELECT coalesce(sum(balance), 0) AS total_balance
+         FROM public.savings_goals
+         WHERE user_id = $1`,
+        [userId],
+      ),
+      this.executeQuery<{
+        ledger_id: string;
+        date: string;
+        income: string | number;
+        expense: string | number;
+      }>(
+        `SELECT
+          e.ledger_id,
+          to_char(e.spent_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS date,
+          coalesce(sum(CASE WHEN e.type = 'income' THEN e.amount ELSE 0 END), 0) AS income,
+          coalesce(sum(CASE WHEN e.type = 'expense' THEN e.amount ELSE 0 END), 0) AS expense
+         FROM public.expenses e
+         JOIN public.ledgers l ON l.id = e.ledger_id
+         JOIN public.members m ON m.ledger_id = l.id
+         WHERE m.user_id = $1
+           AND m.status = 'active'
+           AND l.month = $2
+           AND e.spent_at >= $3
+           AND e.spent_at < $4
+         GROUP BY e.ledger_id, to_char(e.spent_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
+         ORDER BY date ASC`,
+        [userId, month, from, to],
+      ),
+    ]);
+
+    const ledgerTotals = new Map<string, { income: number; expense: number }>();
+    const dailyMap = new Map<string, { income: number; expense: number }>();
+
+    for (const row of dailyRes.rows) {
+      const inc = Number(row.income ?? 0);
+      const exp = Number(row.expense ?? 0);
+
+      const prevLedger = ledgerTotals.get(row.ledger_id) ?? {
+        income: 0,
+        expense: 0,
+      };
+      ledgerTotals.set(row.ledger_id, {
+        income: prevLedger.income + inc,
+        expense: prevLedger.expense + exp,
+      });
+
+      const prevDay = dailyMap.get(row.date) ?? { income: 0, expense: 0 };
+      dailyMap.set(row.date, {
+        income: prevDay.income + inc,
+        expense: prevDay.expense + exp,
+      });
+    }
+
+    const ledgers = ledgersRes.rows.map((l) => {
+      const totals = ledgerTotals.get(l.id) ?? { income: 0, expense: 0 };
+      return {
+        id: l.id,
+        name: l.name,
+        kind: l.kind,
+        adminId: l.admin_id,
+        month: l.month,
+        createdAt: l.created_at,
+        total: totals.expense,
+        income: totals.income,
+      };
+    });
+
+    const dailyCashflow = Array.from(dailyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, vals]) => ({
+        date,
+        label:
+          date.length >= 10
+            ? `${date.slice(8, 10)}/${date.slice(5, 7)}`
+            : date,
+        income: vals.income,
+        expense: vals.expense,
+        net: vals.income - vals.expense,
+      }));
+
+    const savings = Number(savingsRes.rows[0]?.total_balance ?? 0);
+
+    return { ledgers, dailyCashflow, savings };
   }
 }

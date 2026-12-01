@@ -9,6 +9,7 @@ export interface LoanPaymentResponseItem {
   status: PaymentStatus;
   payerId: string;
   payerName?: string;
+  attachmentId?: string | null;
 }
 
 export interface LoanEditHistoryResponseItem {
@@ -83,6 +84,7 @@ export class LoanResponseDto {
         status: p.status,
         payerId: p.payerId,
         ...(payerNames?.[p.payerId] ? { payerName: payerNames[p.payerId] } : {}),
+        ...(p.attachmentId ? { attachmentId: p.attachmentId } : {}),
       }));
     }
     if (editHistory) {

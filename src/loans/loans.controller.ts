@@ -16,6 +16,7 @@ import { LoansService } from './loans.service';
 import { CreateLoanDto } from './dto/create-loan.dto';
 import { UpdateLoanDto } from './dto/update-loan.dto';
 import { CreateLoanPaymentDto } from './dto/create-loan-payment.dto';
+import { CreateUploadUrlDto } from '../attachments/dto/create-upload-url.dto';
 import { LoanResponseDto } from './dto/loan.response.dto';
 
 @Controller('loans')
@@ -65,6 +66,32 @@ export class LoansController {
     @Request() req,
   ): Promise<LoanResponseDto> {
     return this.loansService.update(id, dto, req.user.id);
+  }
+
+  @Post(':id/payments/upload-url')
+  async createPaymentUploadUrl(
+    @Param('id', new ParseUUIDPipe()) loanId: string,
+    @Body() dto: CreateUploadUrlDto,
+    @Request() req,
+  ): Promise<{ attachmentId: string; uploadUrl: string }> {
+    return this.loansService.createPaymentUploadUrl(
+      loanId,
+      req.user.id,
+      dto.contentType,
+    );
+  }
+
+  @Get(':id/payments/:paymentId/attachment-url')
+  async getPaymentAttachmentUrl(
+    @Param('id', new ParseUUIDPipe()) loanId: string,
+    @Param('paymentId', new ParseUUIDPipe()) paymentId: string,
+    @Request() req,
+  ): Promise<{ url: string }> {
+    return this.loansService.getPaymentAttachmentUrl(
+      loanId,
+      paymentId,
+      req.user.id,
+    );
   }
 
   @Post(':id/payments')

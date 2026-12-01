@@ -7,6 +7,7 @@ import { LoanPayment, PaymentStatus } from './entities/loan-payment.entity';
 import { LoanEditHistory } from './entities/loan-edit-history.entity';
 import { Profile } from '../database/entities/profile.entity';
 import { PushService } from '../push/push.service';
+import { SupabaseService } from '../supabase/supabase.service';
 import { CreateLoanDto } from './dto/create-loan.dto';
 import { UpdateLoanDto } from './dto/update-loan.dto';
 import { CreateLoanPaymentDto } from './dto/create-loan-payment.dto';
@@ -26,6 +27,8 @@ export class LoansService {
     private profileRepository?: Repository<Profile>,
     @Optional()
     private pushService?: PushService,
+    @Optional()
+    private supabaseService?: SupabaseService,
   ) {}
 
   async lookupMemberByEmail(
@@ -456,6 +459,83 @@ export class LoansService {
     }
 
     return { id: payment.id, status: payment.status };
+  }
+
+  async createPaymentUploadUrl(
+    loanId: string,
+    userId: string,
+    contentType: 'image/jpeg' | 'image/png' | 'image/webp',
+  ): Promise<{ attachmentId: string; uploadUrl: string }> {
+    const loan = await this.loanRepository.findOne({ where: { id: loanId } });
+    if (!loan) throw new NotFoundException('Loan not found');
+    if (!this.isUserInvolved(loan, userId)) {
+      throw new ForbiddenException(
+        'Bạn không có quyền tải ảnh cho khoản công nợ này',
+      );
+    }
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(contentType)) {
+      throw new BadRequestException(
+        `Invalid content type "${contentType}". Allowed: image/jpeg, image/png, image/webp`,
+      );
+    }
+
+    if (!this.supabaseService) {
+      throw new BadRequestException('Storage service is unavailable');
+    }
+
+    const attachmentId = uuid();
+    const path = `loan-payments/${loanId}/${attachmentId}`;
+    const { data, error } = await this.supabaseService.client.storage
+      .from('receipts')
+      .createSignedUploadUrl(path);
+
+    if (error || !data) {
+      throw new BadRequestException(
+        `Failed to create upload URL: ${error?.message ?? 'unknown error'}`,
+      );
+    }
+
+    return { attachmentId, uploadUrl: data.signedUrl };
+  }
+
+  async getPaymentAttachmentUrl(
+    loanId: string,
+    paymentId: string,
+    userId: string,
+  ): Promise<{ url: string }> {
+    const loan = await this.loanRepository.findOne({ where: { id: loanId } });
+    if (!loan) throw new NotFoundException('Loan not found');
+    if (!this.isUserInvolved(loan, userId)) {
+      throw new ForbiddenException(
+        'Bạn không có quyền xem ảnh của khoản công nợ này',
+      );
+    }
+
+    const payment = await this.paymentRepository.findOne({
+      where: { id: paymentId, loanId },
+    });
+    if (!payment || !payment.attachmentId) {
+      throw new NotFoundException('Payment has no image attachment');
+    }
+
+    if (!this.supabaseService) {
+      throw new BadRequestException('Storage service is unavailable');
+    }
+
+    const path = `loan-payments/${loanId}/${payment.attachmentId}`;
+    const { data, error } = await this.supabaseService.client.storage
+      .from('receipts')
+      .createSignedUrl(path, 300);
+
+    if (error || !data) {
+      throw new BadRequestException(
+        `Failed to create view URL: ${error?.message ?? 'unknown error'}`,
+      );
+    }
+
+    return { url: data.signedUrl };
   }
 
   async confirmPayment(paymentId: string, userId: string): Promise<void> {

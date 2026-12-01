@@ -1,4 +1,4 @@
-import { IsUUID, IsString, IsNumber, IsOptional, IsBoolean, IsEnum, IsDateString } from 'class-validator';
+import { IsUUID, IsString, IsNumber, IsPositive, IsOptional, IsBoolean, IsEnum, IsDateString } from 'class-validator';
 import { LoanType } from '../entities/loan.entity';
 
 export class CreateLoanDto {
@@ -12,7 +12,12 @@ export class CreateLoanDto {
   @IsString()
   lenderName: string;
 
+  @IsString()
+  @IsOptional()
+  linkedEmail?: string;
+
   @IsNumber()
+  @IsPositive()
   amount: number;
 
   @IsNumber()

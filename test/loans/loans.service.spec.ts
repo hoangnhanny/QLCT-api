@@ -138,7 +138,10 @@ describe('LoansService', () => {
 
   describe('createPayment', () => {
     it('should create a payment', async () => {
-      mockLoanRepo.findOne.mockResolvedValue({ id: 'loan-1' });
+      mockLoanRepo.findOne.mockResolvedValue({
+        id: 'loan-1',
+        borrowerId: 'user-1',
+      });
       mockPaymentRepo.save.mockResolvedValue({
         id: 'payment-1',
         status: PaymentStatus.PENDING,
@@ -151,6 +154,22 @@ describe('LoansService', () => {
 
       expect(result.id).toBeTruthy();
       expect(result.status).toBe(PaymentStatus.PENDING);
+    });
+
+    it('should forbid unrelated users from creating a payment', async () => {
+      mockLoanRepo.findOne.mockResolvedValue({
+        id: 'loan-1',
+        borrowerId: 'user-1',
+        lenderId: 'user-2',
+        createdById: 'user-1',
+      });
+
+      await expect(
+        service.createPayment(
+          { loanId: 'loan-1', amount: 500, date: '2026-12-11' },
+          'user-3',
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -172,6 +191,25 @@ describe('LoansService', () => {
       await service.confirmPayment('payment-1', 'user-1');
 
       expect(mockPaymentRepo.save).toHaveBeenCalled();
+    });
+
+    it('should forbid borrower from confirming a linked member loan payment', async () => {
+      mockPaymentRepo.findOne.mockResolvedValue({
+        id: 'payment-1',
+        loanId: 'loan-1',
+        amount: 500,
+      });
+      mockLoanRepo.findOne.mockResolvedValue({
+        id: 'loan-1',
+        type: LoanType.MEMBER,
+        lenderId: 'user-1',
+        borrowerId: 'user-2',
+        amount: 1000,
+      });
+
+      await expect(
+        service.confirmPayment('payment-1', 'user-2'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 

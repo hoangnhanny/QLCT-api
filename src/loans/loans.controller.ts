@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  Query,
   ParseUUIDPipe,
   UseGuards,
   Request,
@@ -35,11 +36,26 @@ export class LoansController {
     return this.loansService.findAll(req.user.id);
   }
 
+  @Get('lookup-member')
+  async lookupMember(
+    @Query('email') email: string,
+    @Request() req,
+  ): Promise<{
+    found: boolean;
+    self?: boolean;
+    userId?: string;
+    displayName?: string;
+    email?: string | null;
+  }> {
+    return this.loansService.lookupMemberByEmail(email ?? '', req.user.id);
+  }
+
   @Get(':id')
   async getLoanById(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Request() req,
   ): Promise<LoanResponseDto> {
-    return this.loansService.findById(id);
+    return this.loansService.findById(id, req.user.id);
   }
 
   @Patch(':id')
@@ -73,8 +89,9 @@ export class LoansController {
   @Get('edit-history/:historyId/acknowledge')
   async acknowledgeEditHistory(
     @Param('historyId', new ParseUUIDPipe()) historyId: string,
+    @Request() req,
   ): Promise<{ success: boolean }> {
-    await this.loansService.acknowledgeEditHistory(historyId);
+    await this.loansService.acknowledgeEditHistory(historyId, req.user.id);
     return { success: true };
   }
 }

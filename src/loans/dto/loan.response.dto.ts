@@ -7,10 +7,13 @@ export interface LoanPaymentResponseItem {
   amount: number;
   date: string;
   status: PaymentStatus;
+  payerId: string;
+  payerName?: string;
 }
 
 export interface LoanEditHistoryResponseItem {
   id: string;
+  editedById: string;
   fieldChanged: string;
   oldValue: string | null;
   newValue: string | null;
@@ -24,6 +27,7 @@ export class LoanResponseDto {
   borrowerId: string;
   lenderId: string | null;
   lenderName: string;
+  counterpartyName?: string;
   amount: number;
   interestRate: number | null;
   dueDate: string | null;
@@ -45,12 +49,17 @@ export class LoanResponseDto {
     payments?: LoanPayment[],
     editHistory?: LoanEditHistory[],
     confirmedPaid?: number,
+    counterpartyName?: string,
+    payerNames?: Record<string, string>,
   ): LoanResponseDto {
     const dto = new LoanResponseDto();
     dto.id = loan.id;
     dto.borrowerId = loan.borrowerId;
     dto.lenderId = loan.lenderId;
     dto.lenderName = loan.lenderName;
+    if (counterpartyName) {
+      dto.counterpartyName = counterpartyName;
+    }
     dto.amount = Number(loan.amount);
     dto.interestRate =
       loan.interestRate !== null && loan.interestRate !== undefined
@@ -72,11 +81,14 @@ export class LoanResponseDto {
         amount: Number(p.amount),
         date: p.date,
         status: p.status,
+        payerId: p.payerId,
+        ...(payerNames?.[p.payerId] ? { payerName: payerNames[p.payerId] } : {}),
       }));
     }
     if (editHistory) {
       dto.editHistory = editHistory.map((h) => ({
         id: h.id,
+        editedById: h.editedById,
         fieldChanged: h.fieldChanged,
         oldValue: h.oldValue,
         newValue: h.newValue,

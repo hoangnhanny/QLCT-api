@@ -1,10 +1,11 @@
-import { IsUUID, IsNumber, IsDateString, IsOptional } from 'class-validator';
+import { IsUUID, IsNumber, IsPositive, IsDateString, IsOptional } from 'class-validator';
 
 export class CreateLoanPaymentDto {
   @IsUUID()
   loanId: string;
 
   @IsNumber()
+  @IsPositive()
   amount: number;
 
   @IsDateString()

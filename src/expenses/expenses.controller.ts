@@ -19,6 +19,7 @@ import {
 } from './dto/create-expense-batch.dto';
 import { ListExpensesDto } from './dto/list-expenses.dto';
 import { UpdateExpenseDto } from './dto/update-expense.dto';
+import { ExpenseSuggestionDto } from './dto/expense-suggestion.dto';
 import { ExpensesService } from './expenses.service';
 import { Expense } from './expenses.types';
 
@@ -91,5 +92,20 @@ export class ExpensesController {
       startDate,
       endDate,
     });
+  }
+
+  @Get('suggestions')
+  getSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ledgerId') ledgerId: string,
+    @Query('description') description: string,
+    @Query('amount') amount?: number,
+  ): Promise<ExpenseSuggestionDto> {
+    return this.expensesService.getSuggestion(
+      description,
+      amount,
+      ledgerId,
+      user.id,
+    );
   }
 }

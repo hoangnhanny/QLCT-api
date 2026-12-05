@@ -13,10 +13,12 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { CreateExpenseItemDto } from './dto/create-expense-batch.dto';
 import { ListExpensesDto } from './dto/list-expenses.dto';
 import { UpdateExpenseDto } from './dto/update-expense.dto';
+import { ExpenseSuggestionDto } from './dto/expense-suggestion.dto';
 import { Expense, mapExpense } from './expenses.types';
 import { Expense as ExpenseEntity } from '../database/entities/expense.entity';
 import { Ledger as LedgerEntity } from '../database/entities/ledger.entity';
 import { Category as CategoryEntity } from '../database/entities/category.entity';
+import { CategorySuggester } from '../common/ml/category-suggester';
 
 @Injectable()
 export class ExpensesService {
@@ -760,5 +762,36 @@ export class ExpensesService {
     );
 
     return [headers.join(','), ...rows].join('\n');
+  }
+
+  async getSuggestion(
+    description: string,
+    amount: number | undefined,
+    ledgerId: string,
+    memberId: string,
+  ): Promise<ExpenseSuggestionDto> {
+    // Use CategorySuggester to get suggestion
+    const { suggestedCategory, confidence } =
+      await CategorySuggester.suggestCategory(
+        description,
+        ledgerId,
+        this.expenseRepo,
+      );
+
+    // Get common amounts if suggestion found
+    let commonAmounts: number[] = [];
+    if (suggestedCategory) {
+      commonAmounts = await CategorySuggester.getCommonAmounts(
+        suggestedCategory,
+        ledgerId,
+        this.expenseRepo,
+      );
+    }
+
+    return {
+      suggestedCategory,
+      confidence,
+      commonAmounts,
+    };
   }
 }

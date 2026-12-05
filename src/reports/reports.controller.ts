@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards, Request } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -8,6 +8,7 @@ import {
   RangeReportQueryDto,
 } from './dto/monthly-report-query.dto';
 import { ReportsService } from './reports.service';
+import { DashboardStatsDto } from './dto/dashboard-stats.dto';
 
 @Controller('reports')
 @UseGuards(AuthGuard)
@@ -50,5 +51,13 @@ export class ReportsController {
       query.to,
       query.groupBy,
     );
+  }
+
+  @Get('dashboard')
+  getDashboard(
+    @Param('ledgerId') ledgerId: string,
+    @Request() req: any,
+  ): Promise<DashboardStatsDto> {
+    return this.reportsService.getDashboardStats(ledgerId, req.user.id);
   }
 }

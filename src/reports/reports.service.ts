@@ -11,6 +11,7 @@ import {
   OverviewReport,
   RangeBucketSummary,
 } from './reports.types';
+import { DashboardStatsDto } from './dto/dashboard-stats.dto';
 
 @Injectable()
 export class ReportsService {
@@ -401,5 +402,94 @@ export class ReportsService {
     const savings = Number(savingsRes.rows[0]?.total_balance ?? 0);
 
     return { ledgers, dailyCashflow, savings };
+  }
+
+  async getDashboardStats(
+    ledgerId: string,
+    memberId: string,
+  ): Promise<DashboardStatsDto> {
+    const month = formatMonthDate(new Date().toISOString().slice(0, 10));
+    const { from, to } = monthRange(month);
+
+    // Get current month expenses by category
+    const currentExpenses = await this.executeQuery<{
+      category_name: string | null;
+      amount: string | number;
+    }>(
+      `SELECT
+        c.name as category_name,
+        coalesce(sum(e.amount), 0) as amount
+       FROM public.expenses e
+       LEFT JOIN public.categories c ON e.category_id = c.id
+       WHERE e.ledger_id = $1 AND e.type = 'expense'
+       AND e.spent_at >= $2 AND e.spent_at < $3
+       GROUP BY c.name`,
+      [ledgerId, from, to],
+    );
+
+    // Get total budget for this month
+    const budgetRes = await this.executeQuery<{ budget: string | number }>(
+      `SELECT coalesce(sum(amount), 0) as budget
+       FROM public.budgets
+       WHERE ledger_id = $1 AND month = $2 AND member_user_id IS NULL`,
+      [ledgerId, month],
+    );
+    const budget = Number(budgetRes.rows[0]?.budget ?? 0);
+
+    // Get previous month expenses for comparison
+    const prevMonth = new Date(month);
+    prevMonth.setMonth(prevMonth.getMonth() - 1);
+    const prevMonthStr = `${prevMonth.getFullYear()}-${String(prevMonth.getMonth() + 1).padStart(2, '0')}-01`;
+    const { from: prevFrom, to: prevTo } = monthRange(prevMonthStr);
+
+    const prevExpenses = await this.executeQuery<{ total: string | number }>(
+      `SELECT coalesce(sum(amount), 0) as total
+       FROM public.expenses
+       WHERE ledger_id = $1 AND type = 'expense'
+       AND spent_at >= $2 AND spent_at < $3`,
+      [ledgerId, prevFrom, prevTo],
+    );
+    const prevMonthTotal = Number(prevExpenses.rows[0]?.total ?? 0);
+
+    // Calculate stats
+    const totalSpent = currentExpenses.rows.reduce(
+      (sum, row) => sum + Number(row.amount || 0),
+      0,
+    );
+
+    const spendingByCategory = currentExpenses.rows
+      .filter((row) => row.category_name) // Skip null categories
+      .map((row) => ({
+        name: row.category_name!,
+        amount: Number(row.amount || 0),
+        percentage:
+          totalSpent > 0
+            ? Math.round((Number(row.amount || 0) / totalSpent) * 100)
+            : 0,
+      }));
+
+    const budgetRemaining = Math.max(0, budget - totalSpent);
+
+    const percentageChange =
+      prevMonthTotal > 0
+        ? Math.round(((totalSpent - prevMonthTotal) / prevMonthTotal) * 100)
+        : 0;
+
+    const budgetAlert =
+      budget > 0 && totalSpent / budget >= 0.8
+        ? `Bạn đã sử dụng ${Math.round((totalSpent / budget) * 100)}% ngân sách tháng này`
+        : undefined;
+
+    return {
+      totalSpent,
+      budgetRemaining,
+      spendingByCategory,
+      monthlyComparison: {
+        currentMonth: totalSpent,
+        previousMonth: prevMonthTotal,
+        percentageChange,
+      },
+      budgetAlert,
+    };
   }
 }

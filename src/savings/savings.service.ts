@@ -7,7 +7,7 @@ import {
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { SupabaseService } from '../supabase/supabase.service';
-import { CreateSavingsEntryDto, CreateSavingsGoalDto } from './savings.dto';
+import { CreateSavingsEntryDto, CreateSavingsGoalDto, UpdateSavingsGoalDto, UpdateSavingsEntryDto } from './savings.dto';
 import { SavingsGoal as SavingsGoalEntity } from '../database/entities/savings-goal.entity';
 import { SavingsEntry as SavingsEntryEntity } from '../database/entities/savings-entry.entity';
 
@@ -244,6 +244,264 @@ export class SavingsService {
       await manager.save(SavingsEntryEntity, entry);
 
       goal.balance = Number(goal.balance) + delta;
+      await manager.save(SavingsGoalEntity, goal);
+
+      return { ok: true };
+    });
+  }
+
+  async updateGoal(userId: string, goalId: string, dto: UpdateSavingsGoalDto) {
+    if (!dto.name && !dto.target && dto.dueDate === undefined) {
+      throw new BadRequestException('At least one field must be provided');
+    }
+
+    const updateData: any = {};
+    if (dto.name !== undefined) {
+      const trimmed = dto.name.trim();
+      if (!trimmed) throw new BadRequestException('Goal name is required');
+      updateData.name = trimmed;
+    }
+    if (dto.target !== undefined) updateData.target = dto.target;
+    if (dto.dueDate !== undefined) updateData.due_date = dto.dueDate;
+
+    if (this.legacyDb) {
+      const result = await this.legacyDb.query(
+        'UPDATE public.savings_goals SET ' +
+          Object.keys(updateData)
+            .map((k, i) => `${k} = $${i + 1}`)
+            .join(', ') +
+          ' WHERE id = $' +
+          (Object.keys(updateData).length + 1) +
+          ' AND user_id = $' +
+          (Object.keys(updateData).length + 2) +
+          ' RETURNING *',
+        [...Object.values(updateData), goalId, userId],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Savings goal not found');
+      return mapGoal(result.rows[0]);
+    }
+
+    const goal = await this.goalRepo!.findOne({
+      where: { id: goalId, userId },
+    });
+    if (!goal) throw new NotFoundException('Savings goal not found');
+
+    if (updateData.name !== undefined) goal.name = updateData.name;
+    if (updateData.target !== undefined) goal.target = updateData.target;
+    if (updateData.due_date !== undefined) goal.dueDate = updateData.due_date;
+
+    const saved = await this.goalRepo!.save(goal);
+    return mapGoal(saved);
+  }
+
+  async deleteGoal(userId: string, goalId: string) {
+    if (this.legacyDb) {
+      const result = await this.legacyDb.query(
+        'DELETE FROM public.savings_goals WHERE id = $1 AND user_id = $2 RETURNING id',
+        [goalId, userId],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Savings goal not found');
+      return { ok: true };
+    }
+
+    const goal = await this.goalRepo!.findOne({
+      where: { id: goalId, userId },
+    });
+    if (!goal) throw new NotFoundException('Savings goal not found');
+
+    await this.goalRepo!.remove(goal);
+    return { ok: true };
+  }
+
+  async updateEntry(userId: string, goalId: string, entryId: string, dto: UpdateSavingsEntryDto) {
+    if (dto.amount === undefined && dto.note === undefined) {
+      throw new BadRequestException('At least one field must be provided');
+    }
+
+    if (this.legacyDb) {
+      const client = await this.legacyDb.connect!();
+      try {
+        await client.query('BEGIN');
+        const entryResult = await client.query(
+          'SELECT e.type, e.amount FROM public.savings_entries e JOIN public.savings_goals g ON g.id = e.goal_id WHERE e.id = $1 AND g.id = $2 AND g.user_id = $3',
+          [entryId, goalId, userId],
+        );
+        if (!entryResult.rows[0]) {
+          await client.query('ROLLBACK');
+          throw new NotFoundException('Savings entry not found');
+        }
+
+        const oldEntry = entryResult.rows[0];
+        const oldDelta = oldEntry.type === 'deposit' ? Number(oldEntry.amount) : -Number(oldEntry.amount);
+        const newAmount = dto.amount ?? Number(oldEntry.amount);
+        const newDelta = oldEntry.type === 'deposit' ? newAmount : -newAmount;
+        const balanceDelta = newDelta - oldDelta;
+
+        const goalResult = await client.query(
+          'SELECT balance FROM public.savings_goals WHERE id = $1 AND user_id = $2 FOR UPDATE',
+          [goalId, userId],
+        );
+        if (!goalResult.rows[0]) {
+          await client.query('ROLLBACK');
+          throw new NotFoundException('Savings goal not found');
+        }
+
+        const newBalance = Number(goalResult.rows[0].balance) + balanceDelta;
+        if (newBalance < 0) {
+          await client.query('ROLLBACK');
+          throw new BadRequestException('Số tiền rút vượt quá số dư tiết kiệm');
+        }
+
+        const updateClauses = [];
+        const updateValues = [];
+        let paramIndex = 1;
+        if (dto.amount !== undefined) {
+          updateClauses.push(`amount = $${paramIndex}`);
+          updateValues.push(dto.amount);
+          paramIndex++;
+        }
+        if (dto.note !== undefined) {
+          updateClauses.push(`note = $${paramIndex}`);
+          updateValues.push(dto.note);
+          paramIndex++;
+        }
+
+        await client.query(
+          'UPDATE public.savings_entries SET ' + updateClauses.join(', ') + ' WHERE id = $' + paramIndex + ' AND goal_id = $' + (paramIndex + 1),
+          [...updateValues, entryId, goalId],
+        );
+
+        await client.query(
+          'UPDATE public.savings_goals SET balance = balance + $1 WHERE id = $2 AND user_id = $3',
+          [balanceDelta, goalId, userId],
+        );
+
+        await client.query('COMMIT');
+        return { ok: true };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
+    return this.dataSource!.transaction(async (manager) => {
+      const entry = await manager.findOne(SavingsEntryEntity, {
+        where: { id: entryId, goalId },
+        relations: { goal: true },
+      });
+      if (!entry || entry.goal.userId !== userId) {
+        throw new NotFoundException('Savings entry not found');
+      }
+
+      const oldDelta = entry.type === 'deposit' ? Number(entry.amount) : -Number(entry.amount);
+      const newAmount = dto.amount ?? Number(entry.amount);
+      const newDelta = entry.type === 'deposit' ? newAmount : -newAmount;
+      const balanceDelta = newDelta - oldDelta;
+
+      const goal = await manager.findOne(SavingsGoalEntity, {
+        where: { id: goalId, userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!goal) throw new NotFoundException('Savings goal not found');
+
+      const newBalance = Number(goal.balance) + balanceDelta;
+      if (newBalance < 0) {
+        throw new BadRequestException('Số tiền rút vượt quá số dư tiết kiệm');
+      }
+
+      if (dto.amount !== undefined) entry.amount = dto.amount;
+      if (dto.note !== undefined) entry.note = dto.note;
+
+      await manager.save(SavingsEntryEntity, entry);
+
+      goal.balance = newBalance;
+      await manager.save(SavingsGoalEntity, goal);
+
+      return { ok: true };
+    });
+  }
+
+  async deleteEntry(userId: string, goalId: string, entryId: string) {
+    if (this.legacyDb) {
+      const client = await this.legacyDb.connect!();
+      try {
+        await client.query('BEGIN');
+        const entryResult = await client.query(
+          'SELECT e.type, e.amount FROM public.savings_entries e JOIN public.savings_goals g ON g.id = e.goal_id WHERE e.id = $1 AND g.id = $2 AND g.user_id = $3',
+          [entryId, goalId, userId],
+        );
+        if (!entryResult.rows[0]) {
+          await client.query('ROLLBACK');
+          throw new NotFoundException('Savings entry not found');
+        }
+
+        const oldEntry = entryResult.rows[0];
+        const oldDelta = oldEntry.type === 'deposit' ? Number(oldEntry.amount) : -Number(oldEntry.amount);
+        const balanceDelta = -oldDelta;
+
+        const goalResult = await client.query(
+          'SELECT balance FROM public.savings_goals WHERE id = $1 AND user_id = $2 FOR UPDATE',
+          [goalId, userId],
+        );
+        if (!goalResult.rows[0]) {
+          await client.query('ROLLBACK');
+          throw new NotFoundException('Savings goal not found');
+        }
+
+        const newBalance = Number(goalResult.rows[0].balance) + balanceDelta;
+        if (newBalance < 0) {
+          await client.query('ROLLBACK');
+          throw new BadRequestException('Xóa giao dịch này sẽ làm số dư âm');
+        }
+
+        await client.query(
+          'DELETE FROM public.savings_entries WHERE id = $1 AND goal_id = $2',
+          [entryId, goalId],
+        );
+
+        await client.query(
+          'UPDATE public.savings_goals SET balance = balance + $1 WHERE id = $2 AND user_id = $3',
+          [balanceDelta, goalId, userId],
+        );
+
+        await client.query('COMMIT');
+        return { ok: true };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
+    return this.dataSource!.transaction(async (manager) => {
+      const entry = await manager.findOne(SavingsEntryEntity, {
+        where: { id: entryId, goalId },
+        relations: { goal: true },
+      });
+      if (!entry || entry.goal.userId !== userId) {
+        throw new NotFoundException('Savings entry not found');
+      }
+
+      const oldDelta = entry.type === 'deposit' ? Number(entry.amount) : -Number(entry.amount);
+      const balanceDelta = -oldDelta;
+
+      const goal = await manager.findOne(SavingsGoalEntity, {
+        where: { id: goalId, userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!goal) throw new NotFoundException('Savings goal not found');
+
+      const newBalance = Number(goal.balance) + balanceDelta;
+      if (newBalance < 0) {
+        throw new BadRequestException('Xóa giao dịch này sẽ làm số dư âm');
+      }
+
+      await manager.remove(SavingsEntryEntity, entry);
+
+      goal.balance = newBalance;
       await manager.save(SavingsGoalEntity, goal);
 
       return { ok: true };

@@ -647,4 +647,118 @@ export class ExpensesService {
 
     await this.expenseRepo!.delete({ id: expenseId, ledgerId });
   }
+
+  /**
+   * Exports expenses as CSV format.
+   * Filters by date range and excludes income items.
+   */
+  async exportAsCSV(
+    ledgerId: string,
+    filters: { startDate?: string; endDate?: string } = {},
+  ): Promise<string> {
+    if (this.legacyDb) {
+      let query = `
+        SELECT
+          e.content,
+          e.amount,
+          e.spent_at::date as spent_at,
+          c.name as category,
+          e.type
+        FROM public.expenses e
+        LEFT JOIN public.categories c ON e.category_id = c.id
+        WHERE e.ledger_id = $1 AND e.type = 'expense'
+      `;
+
+      const params: any[] = [ledgerId];
+      let paramCount = 2;
+
+      if (filters.startDate) {
+        query += ` AND e.spent_at >= $${paramCount}`;
+        params.push(filters.startDate);
+        paramCount++;
+      }
+
+      if (filters.endDate) {
+        query += ` AND e.spent_at <= $${paramCount}`;
+        params.push(filters.endDate);
+        paramCount++;
+      }
+
+      query += ` ORDER BY e.spent_at DESC`;
+
+      const result = await this.legacyDb.query(query, params);
+
+      // Convert to CSV
+      const headers = ['content', 'amount', 'spent_at', 'category', 'type'];
+      const rows = result.rows.map((row: any) =>
+        headers
+          .map((header) => {
+            const value = row[header];
+            if (value === null || value === undefined) return '';
+            const stringValue = String(value);
+            // Escape quotes and wrap in quotes if contains comma
+            if (stringValue.includes(',') || stringValue.includes('"')) {
+              return `"${stringValue.replace(/"/g, '""')}"`;
+            }
+            return stringValue;
+          })
+          .join(','),
+      );
+
+      return [headers.join(','), ...rows].join('\n');
+    }
+
+    // TypeORM path
+    const queryBuilder = this.expenseRepo!.createQueryBuilder('e')
+      .leftJoin('e.category', 'c')
+      .select([
+        'e.content',
+        'e.amount',
+        'e.spentAt',
+        'c.name',
+        'e.type',
+      ])
+      .where('e.ledgerId = :ledgerId AND e.type = :type', {
+        ledgerId,
+        type: 'expense',
+      })
+      .orderBy('e.spentAt', 'DESC');
+
+    if (filters.startDate) {
+      queryBuilder.andWhere('e.spentAt >= :startDate', {
+        startDate: filters.startDate,
+      });
+    }
+
+    if (filters.endDate) {
+      queryBuilder.andWhere('e.spentAt <= :endDate', {
+        endDate: filters.endDate,
+      });
+    }
+
+    const result = await queryBuilder.getMany();
+
+    const headers = ['content', 'amount', 'spent_at', 'category', 'type'];
+    const rows = result.map((expense) =>
+      headers
+        .map((header) => {
+          let value = '';
+          if (header === 'content') value = expense.content;
+          else if (header === 'amount') value = String(expense.amount);
+          else if (header === 'spent_at')
+            value = expense.spentAt?.toISOString().split('T')[0] || '';
+          else if (header === 'category') value = expense.category?.name || '';
+          else if (header === 'type') value = expense.type;
+
+          if (value === null || value === undefined) return '';
+          if (value.includes(',') || value.includes('"')) {
+            return `"${value.replace(/"/g, '""')}"`;
+          }
+          return value;
+        })
+        .join(','),
+    );
+
+    return [headers.join(','), ...rows].join('\n');
+  }
 }

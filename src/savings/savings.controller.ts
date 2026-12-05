@@ -1,16 +1,18 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser } from '../auth/authenticated-user';
-import { CreateSavingsEntryDto, CreateSavingsGoalDto } from './savings.dto';
+import { CreateSavingsEntryDto, CreateSavingsGoalDto, UpdateSavingsGoalDto, UpdateSavingsEntryDto } from './savings.dto';
 import { SavingsService } from './savings.service';
 
 @Controller('savings')
@@ -46,5 +48,41 @@ export class SavingsController {
     @Body() dto: CreateSavingsEntryDto,
   ) {
     return this.savings.addEntry(user.id, goalId, dto);
+  }
+
+  @Put(':goalId')
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Body() dto: UpdateSavingsGoalDto,
+  ) {
+    return this.savings.updateGoal(user.id, goalId, dto);
+  }
+
+  @Delete(':goalId')
+  delete(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+  ) {
+    return this.savings.deleteGoal(user.id, goalId);
+  }
+
+  @Put(':goalId/entries/:entryId')
+  updateEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @Body() dto: UpdateSavingsEntryDto,
+  ) {
+    return this.savings.updateEntry(user.id, goalId, entryId, dto);
+  }
+
+  @Delete(':goalId/entries/:entryId')
+  deleteEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+  ) {
+    return this.savings.deleteEntry(user.id, goalId, entryId);
   }
 }

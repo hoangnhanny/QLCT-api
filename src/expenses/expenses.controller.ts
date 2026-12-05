@@ -80,4 +80,16 @@ export class ExpensesController {
   ): Promise<void> {
     return this.expensesService.remove(ledgerId, user.id, id);
   }
+
+  @Post('export')
+  export(
+    @Param('ledgerId') ledgerId: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ): Promise<string> {
+    return this.expensesService.exportAsCSV(ledgerId, {
+      startDate,
+      endDate,
+    });
+  }
 }

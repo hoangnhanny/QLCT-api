@@ -157,6 +157,44 @@ describe('ReportsService', () => {
   });
 
   describe('overview', () => {
+    it('clips expense bounds to the requested week (Vietnam time) within the month', async () => {
+      mockDb.query.mockResolvedValue({ rows: [] });
+
+      await service.overview('u-1', '2026-11', {
+        from: '2026-11-02',
+        to: '2026-11-08',
+      });
+
+      const expenseCall = mockDb.query.mock.calls.find(([sql]: [string]) =>
+        sql.includes('FROM public.expenses e'),
+      );
+      const [, params] = expenseCall as [string, unknown[]];
+      // 2026-11-02 00:00 VN = 2026-11-01T17:00Z; end is exclusive: 2026-11-09 00:00 VN
+      expect((params[2] as Date).toISOString()).toBe(
+        '2026-11-01T17:00:00.000Z',
+      );
+      expect((params[3] as Date).toISOString()).toBe(
+        '2026-11-08T17:00:00.000Z',
+      );
+    });
+
+    it('keeps the full month when no week is given', async () => {
+      mockDb.query.mockResolvedValue({ rows: [] });
+
+      await service.overview('u-1', '2026-11');
+
+      const expenseCall = mockDb.query.mock.calls.find(([sql]: [string]) =>
+        sql.includes('FROM public.expenses e'),
+      );
+      const [, params] = expenseCall as [string, unknown[]];
+      expect((params[2] as Date).toISOString()).toBe(
+        '2026-10-31T17:00:00.000Z',
+      );
+      expect((params[3] as Date).toISOString()).toBe(
+        '2026-11-30T17:00:00.000Z',
+      );
+    });
+
     it('aggregates ledgers, daily cashflow, and savings in one call', async () => {
       mockDb.query.mockImplementation(async (sql: string) => {
         if (sql.includes('FROM public.ledgers l')) {

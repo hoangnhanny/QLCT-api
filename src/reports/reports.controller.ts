@@ -5,6 +5,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { MembershipGuard } from '../ledgers/membership.guard';
 import {
   MonthlyReportQueryDto,
+  OverviewReportQueryDto,
   RangeReportQueryDto,
 } from './dto/monthly-report-query.dto';
 import { ReportsService } from './reports.service';
@@ -18,9 +19,11 @@ export class OverviewReportsController {
   @Get('overview')
   getOverview(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: MonthlyReportQueryDto,
+    @Query() query: OverviewReportQueryDto,
   ) {
-    return this.reportsService.overview(user.id, query.month);
+    const week =
+      query.from && query.to ? { from: query.from, to: query.to } : undefined;
+    return this.reportsService.overview(user.id, query.month, week);
   }
 }
 

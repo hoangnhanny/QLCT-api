@@ -13,6 +13,26 @@ import {
 } from './reports.types';
 import { DashboardStatsDto } from './dto/dashboard-stats.dto';
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Intersect a month range with an inclusive YYYY-MM-DD day range (Vietnam time). */
+function clipToWeek(
+  bounds: { from: Date; to: Date },
+  week: { from: string; to: string },
+): { from: Date; to: Date } {
+  const dayStart = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) - VN_OFFSET_MS;
+  };
+  const weekFrom = dayStart(week.from);
+  const weekTo = dayStart(week.to) + DAY_MS;
+  return {
+    from: new Date(Math.max(bounds.from.getTime(), weekFrom)),
+    to: new Date(Math.min(bounds.to.getTime(), weekTo)),
+  };
+}
+
 @Injectable()
 export class ReportsService {
   private readonly legacyDb?: {
@@ -298,9 +318,15 @@ export class ReportsService {
    * Returns all active ledgers for the user in `monthStr`, aggregated daily
    * cashflow across those ledgers, and total savings balance in one round-trip.
    */
-  async overview(userId: string, monthStr: string): Promise<OverviewReport> {
+  async overview(
+    userId: string,
+    monthStr: string,
+    week?: { from: string; to: string },
+  ): Promise<OverviewReport> {
     const month = formatMonthDate(monthStr);
-    const { from, to } = monthRange(month);
+    const monthBounds = monthRange(month);
+    // Optional week (inclusive YYYY-MM-DD days, Vietnam time), clipped to the month.
+    const { from, to } = week ? clipToWeek(monthBounds, week) : monthBounds;
 
     const [ledgersRes, savingsRes, dailyRes] = await Promise.all([
       this.executeQuery<{
